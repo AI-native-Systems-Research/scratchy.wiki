@@ -12,7 +12,7 @@ warm node), dependency install (cargo crates / uv sync), and first launch.
 | image pull, cold node | **7.2 s** | **1 m 26 s** |
 | image pull, warm node | ~0 (pod Running ~2 s) | ~0 (pod Running ~6 s) |
 | source into pod (`oc rsync`) | 4 s (69 MB) | 4 s (76 MB) |
-| dependency install | **30 s** — one `cargo build`, all crate downloads included (CI's granite-3.1-8b scope, dev profile; 406 rlibs, 2.4 GB target) | **84 s** `uv sync` (vllm + torch-spyre compiled from git) **+ ~2–3 min RPM refresh** |
+| dependency install | **30 s** — one `cargo build`, all crate downloads included (fresh `CARGO_HOME` on every pod, so this cost is the same warm and cold; CI's granite-3.1-8b scope, dev profile; 406 rlibs, 2.4 GB target) | **84 s** `uv sync` (vllm + torch-spyre compiled from git) **+ ~2–3 min RPM refresh** |
 | first launch | the build *is* the launch — the workspace is compiled at that point | **3 m 46 s** — `vllm serve` cold boot to "Application startup complete" (tp/2 on cards, cold compile caches) |
 | **TOTAL, cold node** | **~43 s** | **~8–9 min** |
 | **TOTAL, warm node** | **~36 s** | **~7 min** |
