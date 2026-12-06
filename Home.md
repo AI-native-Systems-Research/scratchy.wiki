@@ -1,1 +1,3 @@
-Welcome to the scratchy wiki!
+# Scratchy wiki
+
+- [torch-spyre comparos](torch-spyre/Home)
