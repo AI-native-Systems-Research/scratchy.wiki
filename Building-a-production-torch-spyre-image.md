@@ -283,3 +283,10 @@ Cluster-side notes:
   repo snapshot) in `~/.claude/prodimg-proper/`
 - Cache PVC `spyre-prod-cache` (HF model + compile caches)
 - Serve pod manifest with all runtime env: `~/.claude/prodimg-proper/serve.yaml`
+
+## Repro script
+
+[`repro/prod-image.sh`](repro/prod-image.sh) — assembles the build context
+(RPMs, repo snapshot, `.git` under a survivable name), builds the image in
+OpenShift, and prints the serve command and the caveats (card scheduling,
+cache PVC).

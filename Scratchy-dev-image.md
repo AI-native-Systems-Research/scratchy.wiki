@@ -91,3 +91,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends rsync git \
 
 But for the question asked — the smallest base you can develop scratchy on —
 the answer is stock `rust:slim`.
+
+## Repro script
+
+[`repro/scratchy-dev.sh`](repro/scratchy-dev.sh) — runs the whole flow:
+pod (optionally node-pinned for cold/warm pull measurement), tar-fallback
+rsync, pod-local clippy install, and the timed `cargo build` + clippy gate.

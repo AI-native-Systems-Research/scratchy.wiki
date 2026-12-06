@@ -83,3 +83,10 @@ repairs.
   `RPM_STEP_DONE` / `UVSYNC_SECONDS=84`).
 - scratchy leg: the recipe and caveats on
   [the smallest scratchy dev image](Scratchy-dev-image) page.
+
+## Repro scripts
+
+- [`repro/dev-start-bench.sh`](repro/dev-start-bench.sh) — the torch-spyre
+  leg: cold and warm `spyre:dev` pulls (with the working pull secret), and
+  the RPM-refresh + timed `uv sync` build.
+- [`repro/scratchy-dev.sh`](repro/scratchy-dev.sh) — the scratchy leg.
