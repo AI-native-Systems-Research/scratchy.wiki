@@ -32,6 +32,7 @@ restart. Measured with everything cached in the same pod:
 | dependency check, no change | **0.24 s** (`cargo build`, nothing dirty) | **3 ms** (`uv sync`, "Checked 157 packages") |
 | touch one kernel → rebuild | **7 s** (`touch backends/spyre/kernels/page_attn_head_major_decode.py` + `cargo build` of the spyre models crate — the kernel text feeds the `#[forward]` expansion, so the model re-expands and recompiles; a mid-tree crate touch is 3 s) | **72 s** (touch `torch_spyre/csrc/spyre_stream.cpp` + `uv build --wheel`; the extension rebuild stays near its cold cost — most objects recompile and the .so relinks) |
 | restart | the rebuild **is** the restart — everything is compile-time (`#[forward]` expansion, tapes); running a model needs the metal CLI (a Mac) or the card host | **1 m 39 s** — warm `vllm serve` boot to "Application startup complete" (compile caches on a volume; unchanged by the rebuild — the kernel cache keys on `components.txt`, not the extension's build) |
+| **TOTAL (touch kernel → rebuilt and restarted)** | **~7 s** | **~2 m 51 s** (72 s rebuild + 1:39 restart) |
 
 So a one-attention-kernel iteration is ~7 s on scratchy vs ~2 min 51 s on
 torch-spyre (72 s rebuild + 1:39 restart). (The spyre workspace's own cold
