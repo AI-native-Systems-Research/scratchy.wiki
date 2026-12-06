@@ -1,3 +1,3 @@
 # Scratchy wiki
 
-- [torch-spyre comparos](torch-spyre/Home)
+- [torch-spyre comparos](torch-spyre-comparos)
