@@ -69,6 +69,160 @@ Build-only pieces that must not survive into the shipped layers:
   git-meta/` layer is ~33 MB of dead weight on pull; merging the copies into
   the build layer would shave it.)
 
+## The Containerfile
+
+Everything below is the exact file that produced the measured image.
+
+```dockerfile
+# Production image for the torch-spyre stack (x86_64), built properly:
+#   - Spyre RPMs are exactly spyre-inference's spyre-rpms.lock bundle
+#     (main_snap_2026_12_03_01), resolved from Artifactory — the same set the
+#     repo's CI builds against. dbo-opt ships in ibm-deeptools and is on PATH:
+#     Inductor's bundle compile shells out to it at warmup.
+#   - the serving venv is created by `uv sync --frozen` from spyre-inference's
+#     own uv.lock — vllm and torch-spyre compiled from their pinned git sources
+#   - components.txt is written from the installed RPM filenames (CI's
+#     write_components_file.py), so torch-spyre's kernel cache keys on the
+#     libraries actually in the image
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest
+
+COPY rpms-all/ /tmp/rpms-all/
+# microdnf (dnf5) cannot install local rpm files; dnf can. Runtime deps of the
+# Spyre RPMs (boost 1.83 etc.) come from the el10-compatible AlmaLinux mirror,
+# the same bits the entitled RHEL repos provide on the dev pods.
+# The toolchain (gcc/g++/make/cmake, python3.12-devel, openssl for inductor's
+# precompiled-header hashing) stays in the image: Inductor compiles CPU-side
+# kernels at warmup and any unseen shape recompiles.
+RUN printf '[alma-baseos]\nname=Alma 10 BaseOS\nbaseurl=https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os/\ngpgcheck=0\n[alma-appstream]\nname=Alma 10 AppStream\nbaseurl=https://repo.almalinux.org/almalinux/10/AppStream/x86_64/os/\ngpgcheck=0\n' > /etc/yum.repos.d/alma.repo \
+    && microdnf -y install python3.12 python3.12-pip shadow-utils gcc gcc-c++ make cmake git openssl python3.12-devel dnf \
+    && dnf -y install /tmp/rpms-all/ibm-senlib-core-*.rpm /tmp/rpms-all/ibm-senlib-dd2-*.rpm /tmp/rpms-all/ibm-deeptools-2*.rpm \
+         /tmp/rpms-all/ibm-flex-2*.rpm /tmp/rpms-all/ibm-libaiupti-*.rpm \
+         /tmp/rpms-all/ibm-spyre-comms-2*.rpm /tmp/rpms-all/ibm-aiu-toolbox-e2e-*.rpm \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf /var/cache/libdnf5
+
+RUN useradd -u 1234 -g 0 -m -d /home/senuser senuser
+
+COPY repo/ /src/
+# oc's binary-build upload strips .git from the context, but the wheel needs
+# it: setuptools_scm's file-finder is what ships the git-tracked package data
+# (model_configs.yaml) — an editable install never notices, a wheel does.
+# git-meta/ is the repo's .git, restored to its name before uv build.
+COPY git-meta/ /tmp/git-meta/
+# Build the venv from the lock. The devel/header RPMs exist only for this
+# layer: torch-spyre's extension compiles against the senlib headers. The
+# dnf history undo removes them (and their pulled-in -devel deps) again, so
+# nothing build-only survives into the layer diff.
+RUN dnf -y install /tmp/rpms-all/ibm-deeptools-devel-*.rpm /tmp/rpms-all/ibm-flex-devel-*.rpm \
+         /tmp/rpms-all/ibm-senlib-headers-*.rpm /tmp/rpms-all/ibm-spyre-comms-devel-*.rpm \
+    && python3.12 -m pip install --no-cache-dir 'uv>=0.13.7,<0.14' \
+    && python3 /src/.github/scripts/write_components_file.py \
+         --lock /src/spyre-rpms.lock --rpm-dir /tmp/rpms-all --arch x86_64 \
+         --output /opt/ibm/spyre/components.txt \
+    && mv /tmp/git-meta /src/.git \
+    && cd /src \
+    && export SENTIENT_BASE_INSTALL_DIR=/opt/ibm/spyre \
+           RUNTIME_INSTALL_DIR=/opt/ibm/spyre/runtime \
+           DEEPTOOLS_INSTALL_DIR=/opt/ibm/spyre/deeptools \
+           SENLIB_INSTALL_DIR=/opt/ibm/spyre/senlib \
+           SPYRE_COMMS_INSTALL_DIR=/opt/ibm/spyre/spyre-comms \
+           LD_LIBRARY_PATH=/opt/ibm/spyre/senlib/lib:/opt/ibm/spyre/deeptools/lib:/opt/ibm/spyre/runtime/lib:/opt/ibm/spyre/spyre-comms/lib \
+    && UV_PROJECT_ENVIRONMENT=/opt/spyre-stack uv sync --frozen --no-default-groups --no-install-project \
+    && uv build --wheel --out-dir /tmp/wheel \
+    && uv pip install --python /opt/spyre-stack/bin/python --no-deps /tmp/wheel/spyre_inference-*.whl \
+    && dnf -y history undo last \
+    && dnf clean all \
+    && cd / \
+    && rm -rf /tmp/rpms-all /tmp/wheel /src /root/.cache/uv /root/.cache/pip \
+    && python3.12 -m pip uninstall -y uv
+
+# OpenShift's restricted SCC runs the container as a randomized uid with gid 0,
+# not the USER above: HOME must be writable by that uid or vLLM's engine-core
+# spawn (os.chdir to cwd) and every cache mkdir under $HOME die at boot.
+RUN chmod 775 /home/senuser
+
+ENV SENTIENT_BASE_INSTALL_DIR=/opt/ibm/spyre \
+    PYTHONPATH=/opt/ibm/spyre/runtime/lib \
+    LD_LIBRARY_PATH=/opt/ibm/spyre/runtime/lib:/opt/ibm/spyre/deeptools/lib:/opt/ibm/spyre/senlib/lib:/opt/ibm/spyre/spyre-comms/lib \
+    LIB_VERSION_FILE=/opt/ibm/spyre/components.txt \
+    DEEPTOOLS_PATH=/opt/ibm/spyre/deeptools/share \
+    FLEX_COMPUTE=SENTIENT \
+    FLEX_DEVICE=PF \
+    VLLM_PLUGINS=spyre_inference \
+    VLLM_USE_V1=1 \
+    TOKENIZERS_PARALLELISM=false \
+    TORCH_SENDNN_LOG=CRITICAL \
+    HOME=/home/senuser \
+    PATH=/opt/spyre-stack/bin:/opt/ibm/spyre/deeptools/bin:/opt/ibm/spyre/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+USER 1234:0
+WORKDIR /home/senuser
+CMD ["python3.12", "-c", "import torch, vllm, spyre_inference, torch_spyre; print('spyre production stack ok')"]
+```
+
+## Assembling the build context
+
+```bash
+CTX=~/spyre-prod-context && mkdir -p $CTX
+cp Containerfile $CTX/Dockerfile        # the binary build's docker strategy wants this name
+
+# the 11 RPMs the lock pins, resolved from Artifactory (creds: the namespace's
+# `artifactory-creds` secret — ARTIFACTORY_URL / ARTIFACTORY_RPM_REPO / ARTIFACTORY_TOKEN)
+cd <spyre-inference checkout>
+python3 .github/scripts/resolve_rpms.py resolve --arch x86_64 > rpm-relpaths.txt
+BASE="$ARTIFACTORY_URL/artifactory/$ARTIFACTORY_RPM_REPO"
+while read -r rel; do curl -fsSL -H "Authorization: Bearer $ARTIFACTORY_TOKEN"     -o "$CTX/rpms-all/$(basename $rel)" "$BASE/$rel"; done < rpm-relpaths.txt
+cp spyre-rpms.lock $CTX/
+
+# the repo snapshot, and its .git under a name oc's uploader will not strip
+rsync -a --exclude 'spyre-tp/' --exclude '.bob/' <spyre-inference checkout>/ $CTX/repo/
+rsync -a <spyre-inference checkout>/.git/ $CTX/git-meta/
+```
+
+## Building and serving
+
+```bash
+# OpenShift binary build (needs schedulerName-aware cluster; card pods also
+# require `schedulerName: spyre-scheduler`, node pinning only via nodeSelector)
+oc new-build --binary --name spyre-prod -D $'FROM registry.access.redhat.com/ubi10/ubi-minimal'
+oc patch buildconfig spyre-prod -p '{"spec":{"completionDeadlineSeconds":14400}}'
+oc start-build spyre-prod --from-dir=$CTX -F          # ~12 min: vllm compiles from source
+```
+
+Serve pod manifest (the one the timings came from):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spyre-prod-serve
+spec:
+  schedulerName: spyre-scheduler
+  nodeSelector: {spyre.node-classification: all}
+  securityContext: {fsGroup: 1000840000}
+  containers:
+  - name: serve
+    image: image-registry.openshift-image-registry.svc:5000/a1-vllm-spyre/spyre-prod@sha256:758b1e4e...
+    command: ["vllm","serve","ibm-granite/granite-3.1-2b-instruct",
+              "--tensor-parallel-size","2","--max-model-len","4096"]
+    env:
+    - {name: HF_HOME, value: /cache/hf-home}
+    - {name: HF_HUB_OFFLINE, value: "1"}
+    - {name: TORCHINDUCTOR_CACHE_DIR, value: /cache/inductor}
+    - {name: SPYRE_KERNEL_CACHE, value: "1"}
+    resources:
+      requests: {cpu: "16", memory: 64Gi, ibm.com/spyre_pf: "2"}
+      limits:   {cpu: "16", memory: 64Gi, ibm.com/spyre_pf: "2"}
+    volumeMounts:
+    - {name: cache, mountPath: /cache}
+    - {name: dshm, mountPath: /dev/shm}
+  volumes:
+  - name: cache
+    persistentVolumeClaim: {claimName: spyre-prod-cache}
+  - name: dshm
+    emptyDir: {medium: Memory, sizeLimit: 8Gi}
+```
+
 ## Pitfalls found by actually booting it (each one cost a build)
 
 Ordered by how far the boot got before dying:
