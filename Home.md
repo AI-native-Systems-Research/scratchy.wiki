@@ -1,3 +1,3 @@
 # Scratchy wiki
 
-- [torch-spyre comparos](torch-spyre-comparos)
+- [Building a production torch-spyre image](Building-a-production-torch-spyre-image)
