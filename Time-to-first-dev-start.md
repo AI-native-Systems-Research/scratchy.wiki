@@ -17,7 +17,7 @@ warm node), dependency install (cargo crates / uv sync), and first launch.
 | **TOTAL, cold node** | **~43 s** | **~8–9 min** |
 | **TOTAL, warm node** | **~36 s** | **~7 min** |
 
-The scratchy leg is the recipe from [the smallest scratchy dev image](Scratchy-dev-image):
+The scratchy leg is the recipe from [the smallest scratchy dev image for spyre](The-smallest-scratchy-dev-image-for-spyre):
 `oc run` a stock `rust:slim` pod, `oc rsync` the checkout (tar fallback),
 `cargo build`. Nothing else.
 
@@ -99,7 +99,7 @@ repairs.
   log at `~/.claude/scrdev/devsync-build.log` (the timed steps print
   `RPM_STEP_DONE` / `UVSYNC_SECONDS=84`).
 - scratchy leg: the recipe and caveats on
-  [the smallest scratchy dev image](Scratchy-dev-image) page.
+  [the smallest scratchy dev image for spyre](The-smallest-scratchy-dev-image-for-spyre) page.
 
 ## Repro scripts
 

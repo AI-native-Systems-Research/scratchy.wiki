@@ -1,4 +1,4 @@
-# The smallest scratchy dev image
+# The smallest scratchy dev image for spyre
 
 What is the smallest base image you can develop scratchy in? Measured on the
 `a1-vllm-spyre` OpenShift cluster (2026-12-06), by running CI's own
